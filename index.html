@@ -336,7 +336,9 @@ async function uploadFile(mode){
     var isTxt = /\.txt$/i.test(file.name);
     var text = await readFile(file, isTxt);
     var newRecs = isTxt ? parseTxt(text) : parseXls(text);
-    if (!newRecs.length){ alert('No valid records found.'); status.textContent=''; return; }
+    var deduped = dedupePunchesWithinMinute_(newRecs);
+    newRecs = deduped.records;
+    if (!newRecs.length){ alert(deduped.dropped ? 'No new records remain; all scans were repeats within 60 seconds.' : 'No valid records found.'); status.textContent=''; return; }
     var newSettings = {
       start: hhmmToMin(document.getElementById('startTime').value || '08:00'),
       end: hhmmToMin(document.getElementById('endTime').value || '15:30'),
