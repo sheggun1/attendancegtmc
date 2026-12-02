@@ -91,7 +91,7 @@ footer{margin-top:36px;padding:26px;background:linear-gradient(120deg,#0a1e3d,#1
    <button class="btn gray" onclick="exportCSV()" style="margin-top:12px">⬇ Export Summary CSV</button>
   </div>
   <div class="apane hidden" id="ap-rules"><div class="settings-box"><h3>⚙️ Work Conditions</h3><p class="settings-hint">Applies instantly to everyone</p>
-   <div class="row"><div><label>Work Start</label><input type="time" id="startTime" value="08:00"></div><div><label>Work End</label><input type="time" id="endTime" value="15:30"></div><div><label>Grace Period (min)</label><input type="number" id="grace" min="0" max="120" value="10"></div>
+   <div class="row"><div><label>Work Start</label><input type="time" id="startTime" value="07:50"></div><div><label>Work End</label><input type="time" id="endTime" value="15:30"></div><div><label>Grace Period (min)</label><input type="number" id="grace" min="0" max="120" value="0"></div>
    <div><label>Working Days</label><select id="workDays"><option value="1,2,3,4,5">Monday – Friday</option><option value="1,2,3,4,5,6">Monday – Saturday</option><option value="1,2,3,4,5,6,0">All days</option></select></div></div>
    <div class="btns" style="margin-top:14px"><button class="btn ok" onclick="saveSettings()">💾 Save Settings</button><button class="btn gray" onclick="resetSettingsForm()">↺ Reset Form</button><span class="status" id="settingsStatus"></span></div></div></div>
   <div class="apane hidden" id="ap-half"><div class="settings-box" style="background:var(--warnbg)"><h3>⏰ Half-Day Rules (per employee)</h3><p class="settings-hint">For selected employees only: clock-in after cutoff or clock-out before cutoff = Absent.</p>
@@ -143,7 +143,7 @@ var RECORDS  = [];
 var HIDDEN   = new Set();
 var PERIODS  = {};
 var HALFDAY  = new Set();
-var SETTINGS = { start: 480, end: 930, grace: 10, workDays: '1,2,3,4,5', halfdayEnabled: 'yes', halfdayCutoff: 720, halfdayInAfter: 'yes', halfdayOutBefore: 'yes' };
+var SETTINGS = { start: 470, end: 930, grace: 0, workDays: '1,2,3,4,5', halfdayEnabled: 'yes', halfdayCutoff: 720, halfdayInAfter: 'yes', halfdayOutBefore: 'yes' };
 var IS_ADMIN = false;
 var SESSION_TOKEN = sessionStorage.getItem('att_token') || '';
 
@@ -194,9 +194,9 @@ async function reloadData(){
     HALFDAY = new Set((data.halfDayList || []).map(String));
     if (data.settings){
       SETTINGS = {
-        start:            Number(data.settings.start) || 480,
+        start:            470,
         end:              Number(data.settings.end) || 930,
-        grace:            Number(data.settings.grace) || 0,
+        grace:            0,
         workDays:         String(data.settings.workDays || '1,2,3,4,5'),
         halfdayEnabled:   String(data.settings.halfdayEnabled || 'yes'),
         halfdayCutoff:    Number(data.settings.halfdayCutoff) || 720,
@@ -350,11 +350,30 @@ async function uploadFile(mode){
     status.innerHTML = '<span class="spinner"></span> Uploading…';
     var res = await api('upload', { records: newRecs, mode: mode, settings: newSettings });
     if (!res.ok) throw new Error(res.error || 'Upload failed');
-    status.textContent = '✔ ' + (mode==='replace'?'Replaced':'Merged') + ': ' + res.added + ' punches (total ' + res.total + ')';
+    status.textContent = '✔ ' + (mode==='replace'?'Replaced':'Merged') + ': ' + res.added + ' punches (total ' + res.total + ')' + (deduped.dropped ? ' · ignored ' + deduped.dropped + ' repeat scan(s) within 60 seconds' : '');
     SETTINGS = newSettings; await reloadData();
   } catch (err){
     status.textContent = ''; alert('Upload error: ' + err.message); console.error(err);
   }
+}
+
+function dedupePunchesWithinMinute_(records){
+  var sorted = (records || []).slice().sort(function(a,b){
+    var ka = String(a.id)+'|'+String(a.date), kb = String(b.id)+'|'+String(b.date);
+    if (ka !== kb) return ka.localeCompare(kb);
+    var ta = Number.isFinite(Number(a.timeSec)) ? Number(a.timeSec) : Number(a.timeMin)*60;
+    var tb = Number.isFinite(Number(b.timeSec)) ? Number(b.timeSec) : Number(b.timeMin)*60;
+    return ta-tb;
+  });
+  var kept = [], lastByStaffDay = {}, dropped = 0;
+  sorted.forEach(function(r){
+    var key = String(r.id)+'|'+String(r.date);
+    var sec = Number.isFinite(Number(r.timeSec)) ? Number(r.timeSec) : Number(r.timeMin)*60;
+    if (Object.prototype.hasOwnProperty.call(lastByStaffDay,key) && sec-lastByStaffDay[key] < 60){ dropped++; return; }
+    kept.push(r);
+    lastByStaffDay[key] = sec;
+  });
+  return {records:kept,dropped:dropped};
 }
 
 function readFile(file, isTxt){
@@ -429,13 +448,13 @@ function parseTxt(text){
     var year = +m[7].slice(0,4);
     var month = +m[7].match(/[\/\-](\d{1,2})[\/\-]/)[1];
     var day = +m[7].match(/[\/\-](\d{1,2})$/)[1];
-    var hour = +m[8], mins = +m[9];
+    var hour = +m[8], mins = +m[9], secs = +(m[10] || 0);
     if (!name) continue;
     var timeMin = hour*60 + mins;
     out.push({
       id: enNo.replace(/^0+/,'') || enNo, name: name,
       date: year + '-' + pad2(month) + '-' + pad2(day),
-      timeMin: timeMin, timeStr: minToHHMM(timeMin)
+      timeMin: timeMin, timeSec: hour*3600 + mins*60 + secs, timeStr: minToHHMM(timeMin)
     });
   }
   return out;
@@ -458,11 +477,11 @@ function parseXls(binary){
     var r = rows[j]; if (!r[iEn]||!r[iDt]) continue;
     var dt = parseDateTime(String(r[iDt])); if (!dt) continue;
     var enNo = String(r[iEn]);
-    var timeMin = dt.getHours()*60 + dt.getMinutes();
+    var timeMin = dt.getHours()*60 + dt.getMinutes();\n    var timeSec = dt.getHours()*3600 + dt.getMinutes()*60 + dt.getSeconds();
     out.push({
       id: enNo.replace(/^0+/,'') || enNo,
       name: String(r[iName]||'').trim(),
-      date: fmtDateLocal(dt), timeMin: timeMin, timeStr: minToHHMM(timeMin)
+      date: fmtDateLocal(dt), timeMin: timeMin, timeSec: timeSec, timeStr: minToHHMM(timeMin)
     });
   }
   return out;
