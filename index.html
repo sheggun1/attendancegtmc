@@ -92,7 +92,7 @@ footer{margin-top:36px;padding:26px;background:linear-gradient(120deg,#0a1e3d,#1
   </div>
   <div class="apane hidden" id="ap-rules"><div class="settings-box"><h3>⚙️ Work Conditions</h3><p class="settings-hint">Applies instantly to everyone</p>
    <div class="row"><div><label>Work Start</label><input type="time" id="startTime" value="07:50"></div><div><label>Work End</label><input type="time" id="endTime" value="15:30"></div><div><label>Grace Period (min)</label><input type="number" id="grace" min="0" max="120" value="0"></div>
-   <div><label>Working Days</label><select id="workDays"><option value="1,2,3,4,5">Monday – Friday</option><option value="1,2,3,4,5,6">Monday – Saturday</option><option value="1,2,3,4,5,6,0">All days</option></select></div></div>
+   <div><label>Working Days</label><select id="workDays"><option value="1,2,3,4,5">Monday – Friday (Saturday &amp; Sunday are non-school days)</option></select></div></div>
    <div class="btns" style="margin-top:14px"><button class="btn ok" onclick="saveSettings()">💾 Save Settings</button><button class="btn gray" onclick="resetSettingsForm()">↺ Reset Form</button><span class="status" id="settingsStatus"></span></div></div></div>
   <div class="apane hidden" id="ap-half"><div class="settings-box" style="background:var(--warnbg)"><h3>⏰ Half-Day Rules (per employee)</h3><p class="settings-hint">For selected employees only: clock-in after cutoff or clock-out before cutoff = Absent.</p>
    <div class="row"><div><label>Rules Enabled</label><select id="hdEnabled"><option value="yes">Yes — apply half-day rules</option><option value="no">No — use normal rules</option></select></div><div><label>Cutoff Time</label><input type="time" id="hdCutoff" value="12:00"></div></div>
@@ -197,7 +197,7 @@ async function reloadData(){
         start:            470,
         end:              Number(data.settings.end) || 930,
         grace:            0,
-        workDays:         String(data.settings.workDays || '1,2,3,4,5'),
+        workDays:         '1,2,3,4,5',
         halfdayEnabled:   String(data.settings.halfdayEnabled || 'yes'),
         halfdayCutoff:    Number(data.settings.halfdayCutoff) || 720,
         halfdayInAfter:   String(data.settings.halfdayInAfter || 'yes'),
@@ -233,7 +233,7 @@ async function saveSettings(){
     start: hhmmToMin(document.getElementById('startTime').value || '08:00'),
     end: hhmmToMin(document.getElementById('endTime').value || '15:30'),
     grace: +document.getElementById('grace').value || 0,
-    workDays: document.getElementById('workDays').value,
+    workDays: '1,2,3,4,5',
     halfdayEnabled: SETTINGS.halfdayEnabled,
     halfdayCutoff: SETTINGS.halfdayCutoff,
     halfdayInAfter: SETTINGS.halfdayInAfter,
@@ -343,7 +343,7 @@ async function uploadFile(mode){
       start: hhmmToMin(document.getElementById('startTime').value || '08:00'),
       end: hhmmToMin(document.getElementById('endTime').value || '15:30'),
       grace: +document.getElementById('grace').value || 0,
-      workDays: document.getElementById('workDays').value,
+      workDays: '1,2,3,4,5',
       halfdayEnabled: SETTINGS.halfdayEnabled,
       halfdayCutoff: SETTINGS.halfdayCutoff,
       halfdayInAfter: SETTINGS.halfdayInAfter,
@@ -508,6 +508,7 @@ function monthName(ym){
 }
 function isWorkDay(ds){
   var dow = new Date(ds+'T00:00:00').getDay();
+  if (dow === 0 || dow === 6) return false;
   if ((SETTINGS.workDays || '1,2,3,4,5').split(',').map(Number).indexOf(dow) === -1) return false;
   var month = ds.slice(0,7);
   if (PERIODS[month] && ds < PERIODS[month]) return false;
@@ -590,11 +591,11 @@ function renderGrid(){
     var ds = y + '-' + pad2(m) + '-' + pad2(d);
     html += '<th style="text-align:center;min-width:82px">' + dayName(ds).slice(0,3) + '<br>' + pad2(d) + '</th>';
   });
-  html += '<th style="text-align:center">Late</th><th style="text-align:center">Miss IN</th><th style="text-align:center">Miss OUT</th></tr></thead><tbody>';
+  html += '<th style="text-align:center">Present</th><th style="text-align:center">Late</th><th style="text-align:center">Miss IN</th><th style="text-align:center">Miss OUT</th></tr></thead><tbody>';
 
   ids.forEach(function(id){
     var e = visible[id];
-    var late=0, mIn=0, mOut=0;
+    var present=0, late=0, mIn=0, mOut=0;
     var row = '<tr><td style="position:sticky;left:0;background:var(--card);font-weight:700;color:var(--ink)">' + e.name + '<span class="chip">#' + id + '</span></td>';
     workDays.forEach(function(d){
       var ds = y + '-' + pad2(m) + '-' + pad2(d);
@@ -615,6 +616,7 @@ function renderGrid(){
         return;
       }
 
+      present++;
       if (fIn > SETTINGS.start + SETTINGS.grace) late++;
       if (lOut === null) mOut++;
       var cell = '';
@@ -629,13 +631,14 @@ function renderGrid(){
       } else cell += '<span class="miss">—</span>';
       row += '<td style="text-align:center;line-height:1.5">' + cell + '</td>';
     });
+    row += '<td style="text-align:center" class="ok">' + present + '</td>';
     row += '<td style="text-align:center" class="' + (late?'late':'ok') + '">' + late + '</td>';
     row += '<td style="text-align:center" class="' + (mIn?'miss':'ok') + '">' + mIn + '</td>';
     row += '<td style="text-align:center" class="' + (mOut?'miss':'ok') + '">' + mOut + '</td></tr>';
     html += row;
   });
   html += '</tbody></table></div>';
-  document.getElementById('gridResult').innerHTML = html;
+  document.getElementById('gridResult').innerHTML = '<p style="color:var(--muted);font-size:12px;margin:0 0 10px">Saturday and Sunday are non-school days and are excluded from attendance totals.</p>' + html;
 }
 
 function renderSummary(){
@@ -650,7 +653,7 @@ function renderSummary(){
     html += '<tr><td>'+id+'</td><td style="font-weight:600">'+s.name+'</td><td class="ok">'+s.daysPresent+'</td><td class="absent">'+s.daysAbsent+'</td><td class="late">'+s.late+'</td><td class="miss">'+s.missingIn+'</td><td class="miss">'+s.missingOut+'</td><td class="late">'+s.earlyLeave+'</td><td>'+s.totalLateMin+'</td><td>'+(s.totalWorkMin/60).toFixed(1)+' h</td></tr>';
   });
   html += '</tbody></table></div>';
-  document.getElementById('summaryResult').innerHTML = html;
+  document.getElementById('summaryResult').innerHTML = '<p style="color:var(--muted);font-size:12px;margin:0 0 10px">Present includes late arrivals; Late is shown separately. Saturday and Sunday are non-school days and are excluded.</p>' + html;
 }
 
 function populateEmpSelect(){
@@ -832,7 +835,7 @@ function renderWeek(){
     weekDays.forEach(function(ds){
       var day = e.days[ds];
       var isWk = isWorkDay(ds);
-      if (!isWk){ row += '<td style="text-align:center;color:var(--faint);background:var(--soft)">—</td>'; return; }
+      if (!isWk){ row += '<td style="text-align:center;color:var(--faint);background:var(--soft);font-size:10px">Non-school<br>day</td>'; return; }
       if (!day){ row += '<td style="text-align:center;color:var(--faint)">—</td>'; return; }
       var fIn = day.ins[0], lOut = day.outs.length ? day.outs[0] : null;
       var isLate = fIn > SETTINGS.start + SETTINGS.grace;
@@ -847,7 +850,7 @@ function renderWeek(){
     html += row;
   });
   html += '</tbody></table></div>';
-  document.getElementById('weekResult').innerHTML = html;
+  document.getElementById('weekResult').innerHTML = '<p style="color:var(--muted);font-size:12px;margin:0 0 10px">Saturday and Sunday are marked as non-school days and are not counted.</p>' + html;
 }
 
 /* ---------- LEADERBOARD ---------- */
